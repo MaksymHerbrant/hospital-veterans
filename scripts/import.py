@@ -136,14 +136,107 @@ def content_node(page_html):
     return tree, (nodes[0] if nodes else None)
 
 
+# ---------------------------------------------------------------- сторінки й новини
+
+def has_class(el, cls):
+    return f' {cls} ' in f" {' '.join((el.get('class') or '').split())} "
+
+
+def extract_department(node):
+    """Витягує структуровані блоки сторінки відділення (лічильники, слайдер, акордеон, колектив)."""
+    counters = []
+    fid_rows = set()
+    for fid in node.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," tm-fid ")]'):
+        icon_el = fid.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," tm-fid-icon-wrapper ")]//i')
+        icon = icon_el[0].get('class', '').strip() if icon_el else ''
+        num_el = fid.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," tm-fid-inner ")]')
+        val = text(html.tostring(num_el[0], encoding='unicode')) if num_el else ''
+        lbl_el = fid.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," tm-fld-contents ")]//h3')
+        lbl = text(html.tostring(lbl_el[0], encoding='unicode')) if lbl_el else ''
+        if val or lbl:
+            counters.append({'icon': icon, 'value': val, 'label': lbl})
+        row = fid.xpath('ancestor::div[contains(concat(" ",normalize-space(@class)," ")," vc_row ")][1]')
+        if row:
+            fid_rows.add(row[0])
+    for r in fid_rows:
+        if r.getparent() is not None and not r.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," vc_images_carousel ")]'):
+            r.drop_tree()
+    for fid in list(node.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," tm-fid ")]')):
+        if fid.getparent() is not None:
+            fid.drop_tree()
+
+    carousel = []
+    for car in list(node.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," wpb_images_carousel ")]')):
+        for img in car.xpath('.//img'):
+            src = real_src(img)
+            if src and not src.startswith('data:') and src not in carousel:
+                carousel.append(src)
+        if car.getparent() is not None:
+            car.drop_tree()
+
+    accordion = []
+    accordion_title = ''
+    for acc in list(node.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," vc_tta-accordion ")]')):
+        wrapper = acc.xpath('ancestor::div[contains(concat(" ",normalize-space(@class)," ")," wpb_wrapper ")][1]')
+        if wrapper and not accordion_title:
+            for h in wrapper[0].xpath('./*[self::h1 or self::h2 or self::h3 or contains(@class,"tm-element-heading-wrapper")]'):
+                t = text(html.tostring(h, encoding='unicode'))
+                if t:
+                    accordion_title = t
+                    h.drop_tree()
+                    break
+        for panel in acc.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," vc_tta-panel ")]'):
+            t_el = panel.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," vc_tta-title-text ")]')
+            b_el = panel.xpath('.//*[contains(concat(" ",normalize-space(@class)," ")," vc_tta-panel-body ")]')
+            title = text(html.tostring(t_el[0], encoding='unicode')) if t_el else ''
+            body = clean(html.tostring(b_el[0], encoding='unicode')) if b_el else ''
+            if title:
+                accordion.append({'title': title, 'content': body})
+        if acc.getparent() is not None:
+            acc.drop_tree()
+
+    team = []
+    team_title = ''
+    team_boxes = list(node.xpath('.//*[contains(@class,"thememount-team-box")]'))
+    if team_boxes:
+        row = team_boxes[0].xpath('ancestor::div[contains(concat(" ",normalize-space(@class)," ")," vc_row ")][1]')
+        if row:
+            for h in row[0].xpath('.//*[contains(@class,"tm-element-heading-wrapper")]|.//h2[1]'):
+                t = text(html.tostring(h, encoding='unicode'))
+                if t:
+                    team_title = t
+                    h.drop_tree()
+                    break
+        for box in team_boxes:
+            a = box.xpath('.//a[contains(@href,"/team-members/")]')
+            href = a[0].get('href') if a else ''
+            img = box.xpath('.//img')
+            photo = real_src(img[0]) if img else ''
+            title_el = box.xpath('.//*[contains(@class,"thememount-team-title")]') or box.xpath('.//h3')
+            pos_el = box.xpath('.//*[contains(@class,"thememount-team-position")]') or box.xpath('.//h4')
+            name = text(html.tostring(title_el[0], encoding='unicode')) if title_el else ''
+            pos = text(html.tostring(pos_el[0], encoding='unicode')) if pos_el else ''
+            if name:
+                team.append({'name': name, 'position': pos, 'photo': photo, 'href': href})
+            if box.getparent() is not None:
+                box.drop_tree()
+
+    if not (counters or carousel or accordion or team):
+        return None
+    return {
+        'counters': counters,
+        'carousel': carousel,
+        'accordionTitle': accordion_title or 'Послуги відділення',
+        'accordion': accordion,
+        'teamTitle': team_title or 'Колектив відділення',
+        'team': team,
+    }
+
+
 # ---------------------------------------------------------------- структуровані блоки сторінок
 # Сторінки старого сайту зібрані конструктором WPBakery: рядки (vc_row) з колонками (vc_col-sm-N),
 # у колонках — віджети. Зберігаємо цю структуру як дані, щоб сайт рендерив її власними компонентами,
 # а адмінпанель дозволяла редагувати тексти блоків.
-
-def has_class(el, name):
-    return name in (el.get('class') or '').split()
-
 
 def el_text(el):
     for br in el.xpath('.//br'):
@@ -313,22 +406,25 @@ def walk_blocks(blocks, fn):
         walk_blocks(b.get('blocks'), fn)
 
 
-# ---------------------------------------------------------------- сторінки й новини
-
 def fetch_page(p):
     title = htmlstd.unescape(re.sub('<[^>]+>', '', p['title']['rendered']))
     item = {'id': str(p['id']), 'slug': p['slug'], 'title': title, 'source': p['link']}
     try:
         tree, node = content_node(get(p['link']))
+        pristine = html.fromstring(html.tostring(node, encoding='unicode')) if node is not None else None
+        if node is not None and p['slug'] not in ('platni-poslugy', 'platni-poslugy-kardioczentr', 'administracziya-gospitalyu'):
+            dept = extract_department(node)
+            if dept:
+                item['department'] = dept
+        if pristine is not None and 'department' not in item:
+            blocks = page_blocks(pristine)
+            if blocks:
+                item['blocks'] = blocks
         body = clean(html.tostring(node, encoding='unicode')) if node is not None else clean(p['content']['rendered'])
         if p['slug'] in ('platni-poslugy', 'platni-poslugy-kardioczentr') and node is not None:
             item['intro'] = next((text(html.tostring(x, encoding='unicode')) for x in node.xpath('.//p')
                                   if len(text(html.tostring(x, encoding='unicode'))) > 80), '')
             item['_node'] = node
-        if node is not None:
-            blocks = page_blocks(html.fromstring(html.tostring(node, encoding='unicode')))
-            if blocks:
-                item['blocks'] = blocks
     except Exception as e:
         print('  ! сторінка', p['link'], e)
         body = clean(re.sub(r'\[[^\]]+\]', '', p['content']['rendered']))
@@ -415,23 +511,21 @@ def fetch_doctor(url):
               for a in node.xpath('.//*[contains(@class,"thememount-team-cat-links")]//a[@href]')]
     img = node.xpath('.//*[contains(@class,"thememount-team-img")]//img')
     photo = real_src(img[0]) if img else ''
-    contacts = []
+    email_el = node.xpath('.//*[contains(@class,"thememount-team-email")]//a[starts-with(@href,"mailto:")]') or node.xpath('.//*[contains(@class,"single-team-left")]//a[starts-with(@href,"mailto:")]')
+    email = email_el[0].get('href', '').replace('mailto:', '').strip() if email_el else ''
+    phone_el = node.xpath('.//*[contains(@class,"thememount-team-phone")]//a[starts-with(@href,"tel:")]')
+    phone = phone_el[0].text_content().strip() if phone_el else ''
     for left in node.xpath('.//*[contains(@class,"single-team-left")]'):
-        for a in left.xpath('.//a[starts-with(@href,"mailto:") or starts-with(@href,"tel:")]'):
-            value = a.get('href').split(':', 1)[1].strip()
-            if any(c['value'] == value for c in contacts):
-                continue
-            contacts.append({'label': 'E-mail' if a.get('href').startswith('mailto') else 'Телефон', 'value': value, 'href': a.get('href').strip()})
-        for label, value in re.findall(r'(E-?mail|Телефон|Тел\.)\s*:\s*([^\s,;]+(?:\s?[\d()+-]+)*)', left.text_content(), re.I):
-            if not any(c['value'] == value.strip() for c in contacts):
-                kind = 'E-mail' if 'mail' in label.lower() else 'Телефон'
-                contacts.append({'label': kind, 'value': value.strip(), 'href': ('mailto:' if kind == 'E-mail' else 'tel:') + value.strip()})
         left.drop_tree()
     slug = unquote(urlparse(url).path.strip('/').split('/')[-1])
-    return {'id': 'doctor-' + slug, 'slug': slug, 'name': name,
-            'position': text(html.tostring(pos[0], encoding='unicode')) if pos else '',
-            'groups': groups, 'photo': photo, 'contacts': contacts,
-            'content': clean(html.tostring(node, encoding='unicode')), 'source': url}
+    doc = {'id': 'doctor-' + slug, 'slug': slug, 'name': name,
+           'position': text(html.tostring(pos[0], encoding='unicode')) if pos else '',
+           'groups': groups, 'photo': photo, 'content': clean(html.tostring(node, encoding='unicode')), 'source': url}
+    if email:
+        doc['email'] = email
+    if phone:
+        doc['phone'] = phone
+    return doc
 
 
 def fetch_project(url):
@@ -631,6 +725,18 @@ def main():
         for x in coll:
             x['content'] = rl.html(x['content'])
             relink_blocks(rl, x.get('blocks'))
+    for p in pages:
+        dept = p.get('department')
+        if not dept:
+            continue
+        dept['carousel'] = [rl.url(u, 'src') for u in dept.get('carousel', [])]
+        for a in dept.get('accordion', []):
+            a['content'] = rl.html(a.get('content', ''))
+        for m in dept.get('team', []):
+            if m.get('photo'):
+                m['photo'] = rl.url(m['photo'], 'src')
+            if m.get('href'):
+                m['href'] = rl.url(m['href'])
     for x in posts + projects:
         if x.get('image') and is_old_site(x['image']):
             x['image'] = rl.url(x['image'], 'src')

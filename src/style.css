@@ -58,11 +58,198 @@
 /* Пошук у прайс-листі */
 .search-label{display:flex;flex-direction:column;gap:9px;width:min(100%,560px);font:500 15px Ubuntu,sans-serif;color:#294450}.search-label .search{width:100%;height:50px;border:1px solid #a8cbd4;border-radius:5px;background:#fff;padding:0 15px;color:#23394a;font:400 15px Roboto,sans-serif;box-shadow:0 2px 8px #2d56600d}.search-label .search::placeholder{color:#849aa3}.search-label .search:focus{outline:2px solid #00b5d6;outline-offset:1px;border-color:#00b5d6}
 
+/* Доопрацювання: бірюзова шапка, читабельність слайдів, двоколонкова головна, мобільна адаптація, сторінки відділень */
+html,body{overflow-x:clip;max-width:100%}
+.original-home,.site-header,.top{overflow-x:clip;max-width:100%}
+
+/* Фірмова бірюзова смуга меню */
+.site-header nav{background:#00badf;border-top:0;border-bottom:0}
+.site-header .nav-inner{min-height:58px;gap:14px}
+.site-header .nav-inner>a,.site-header .dropdown-title>a,.site-header .dropdown-title button{color:#fff;font-weight:500}
+.site-header .nav-inner>a{padding:19px 10px;border-radius:2px;transition:background .2s}
+.site-header .dropdown-title>a{padding:19px 4px 19px 10px}
+.site-header .dropdown-title button{padding:16px 8px 16px 2px}
+.site-header .nav-inner>a:hover,.site-header .nav-inner>a.active,.site-header .dropdown-title:hover>a,.site-header .dropdown-title:hover button{color:#fff;background:rgba(255,255,255,.16)}
+.site-header .nav-book{margin-left:auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.55);border-radius:3px;padding:10px 16px!important}
+.site-header .nav-book:hover{background:#fff!important;color:#00badf!important}
+.site-header .dropdown-content{background:#fff;color:#405360}
+.site-header .dropdown-content a{color:#405360}
+
+/* Читабельність тексту на слайдері */
+.reference-hero::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.92) 0%,rgba(255,255,255,.82) 38%,rgba(255,255,255,.32) 62%,rgba(255,255,255,0) 82%);pointer-events:none;z-index:0}
+.reference-hero-inner{position:relative;z-index:1}
+.reference-hero-copy{color:#263e4e}
+.reference-hero-copy h1{color:#263e4e;text-shadow:0 1px 0 rgba(255,255,255,.7)}
+.reference-hero-copy small{color:#36505e;font-weight:500}
+.slide-arrow{z-index:2}
+
+/* Картки цінностей, що заходять на слайдер */
+.home-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:-58px 0 0;position:relative;z-index:3}
+.value-card{background:#7a7a7a;color:#fff;border-radius:5px;padding:26px 22px;display:flex;gap:16px;align-items:flex-start;box-shadow:0 10px 25px rgba(24,48,58,.15)}
+.value-card.value-card-accent{background:#00badf}
+.value-icon{flex-shrink:0;width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:#fff;opacity:.95}
+.value-icon svg{width:34px;height:34px}
+.home-values h2{color:#fff;font:700 20px/1.25 Ubuntu,sans-serif;margin:0 0 8px}
+.home-values p{color:rgba(255,255,255,.92);font-size:14px;line-height:1.55;margin:0}
+
+/* Двоколонкова секція переваг і «Про госпіталь» */
+.home-about-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:36px;align-items:start;margin:28px 0 64px}
+.home-about-grid .benefit-list{margin-top:0}
+.home-about-grid .reference-partner{margin:0 0 28px}
+.home-about-grid .home-about{margin:0}
+
+/* Статистика поруч із фото */
+.home-stats-split{display:grid;grid-template-columns:1fr 1fr;min-height:440px}
+.home-stats-photo{background-position:center;background-size:cover;background-repeat:no-repeat;min-height:320px}
+.home-stats-split .home-stats{border:0;margin:0;padding:64px 52px;background:#f4f6f7;display:flex;flex-direction:column;justify-content:center}
+.home-stats-split .home-stats h2{text-align:center;margin:0 0 34px}
+.home-stats-split .home-stats>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 20px}
+.home-stats-split .home-stats p{display:flex;flex-direction:row;align-items:flex-start;gap:12px;margin:0}
+.stat-icon{color:#00b5d6;flex-shrink:0;margin-top:4px}
+.home-stats-split .home-stats p>span:last-child{display:flex;flex-direction:column;gap:4px}
+.home-stats-split .home-stats strong{font:700 32px/1.1 Ubuntu,sans-serif;color:#263e4e}
+.home-stats-split .home-stats small{font-size:13px;color:#6c7d85;line-height:1.35}
+
+/* «Основні підрозділи» й «Новини» двома колонками */
+.reference-dept-news-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:44px;align-items:start}
+.reference-dept-news-grid .reference-accordion{width:100%}
+.reference-dept-news-grid .reference-news article.with-image{grid-template-columns:170px 1fr;gap:18px}
+
+/* Контакти лікаря в профілі */
+.doctor-email,.doctor-phone{color:#00a8c9!important;font-weight:500;word-break:break-word}
+
+/* Сторінки відділень */
+.dept-page{padding-top:48px;padding-bottom:72px}
+.dept-counters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-bottom:44px}
+.dept-counter{background:#f4f9fa;border:1px solid #e2eff2;border-radius:5px;padding:24px 18px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+.dept-counter-icon{width:48px;height:48px;border-radius:50%;background:#00badf;color:#fff;display:flex;align-items:center;justify-content:center;margin-bottom:4px}
+.dept-counter strong{font:700 32px/1.1 Ubuntu,sans-serif;color:#263e4e;font-variant-numeric:tabular-nums}
+.dept-counter>span:last-child{font-size:13px;color:#5c727d;line-height:1.4}
+.dept-main-grid{display:grid;grid-template-columns:1fr;gap:36px;align-items:start;margin-bottom:44px}
+.dept-main-grid.two-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.dept-carousel{position:relative;border-radius:5px;overflow:hidden;background:#f3f8fa}
+.dept-carousel-track img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
+.dept-slide-btn{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;border-radius:50%;background:rgba(38,62,78,.65);color:#fff;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.dept-slide-btn:hover{background:#00badf}
+.dept-slide-btn.prev{left:12px}
+.dept-slide-btn.next{right:12px}
+.dept-carousel-dots{display:flex;justify-content:center;gap:8px;padding:12px;background:#f4f9fa}
+.dept-carousel-dots button{width:9px;height:9px;border-radius:50%;border:0;padding:0;background:#c5dce2;cursor:pointer}
+.dept-carousel-dots button.active{background:#00badf}
+.dept-accordion-wrap h2,.dept-team-section h2{font:700 24px Ubuntu,sans-serif;color:#263e4e;margin:0 0 20px}
+.dept-accordion-body{padding:16px 18px;background:#fff;border:1px solid #e4e4e4;border-top:0;font-size:14px;line-height:1.7;color:#536b77}
+.dept-accordion-body p{margin:0 0 10px}
+.dept-accordion-body p:last-child{margin-bottom:0}
+.dept-about-body{padding-top:10px;padding-bottom:44px}
+.dept-team-section{margin-top:20px}
+.editor-row{display:grid;grid-template-columns:1fr 2fr;gap:16px}
+.editor-group{border:1px solid #e2eff2;padding:16px;border-radius:4px;margin-bottom:14px;background:#fafdfe}
+
+@media(max-width:1050px){
+ .site-header nav{background:#00badf}
+ .site-header .nav-inner>a,.site-header .dropdown-title>a{padding:12px;color:#fff}
+ .site-header .dropdown-title button{color:#fff}
+ .site-header .nav-book{margin:8px 12px;text-align:center}
+ .site-header .dropdown-content{background:rgba(255,255,255,.96);border-radius:4px}
+ .site-header .dropdown-content a{color:#263e4e}
+ .home-values{grid-template-columns:1fr;margin-top:24px;gap:14px}
+ .home-stats-split{grid-template-columns:1fr}
+ .home-stats-split .home-stats{padding:44px 24px}
+ .home-stats-split .home-stats>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .reference-dept-news-grid .reference-accordion{width:100%}
+}
+@media(max-width:960px){
+ .home-about-grid,.reference-dept-news-grid,.dept-main-grid.two-cols{grid-template-columns:1fr;gap:32px}
+ .dept-counters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ .reference-wrap,.reference-hero-inner{width:calc(100% - 28px)}
+ .reference-hero::before{background:linear-gradient(90deg,rgba(255,255,255,.92) 0%,rgba(255,255,255,.85) 70%,rgba(255,255,255,.45) 100%)}
+ .reference-hero-copy{width:100%;max-width:100%;padding:24px 36px;box-sizing:border-box}
+ .reference-hero-button{min-width:0;max-width:100%;white-space:normal}
+ .contact-line{margin:24px 0;text-align:center}
+ .reference-actions{grid-template-columns:1fr}
+ .reference-actions>a,.action-pair>a{min-width:0;white-space:normal;word-break:break-word}
+ .reference-actions .pmg-action{grid-column:auto}
+ .home-stats-photo{min-height:220px}
+ .home-stats-split .home-stats{padding:36px 18px}
+ .home-stats-split .home-stats strong{font-size:26px}
+ .reference-dept-news-grid .reference-news article.with-image{grid-template-columns:1fr;gap:14px}
+ .accordion-detail{flex-direction:column}
+ .accordion-detail img{width:100%}
+ .accessibility-action a{display:block;width:100%;text-align:center;box-sizing:border-box;white-space:normal}
+ .editor-row{grid-template-columns:1fr}
+}
+@media(max-width:500px){
+ .dept-counters{grid-template-columns:1fr}
+}
+
+/* Візуальний редактор і керування галереєю відділень в адмінпанелі */
+.rte-wrap{border:1px solid #d5e3e7;border-radius:4px;overflow:hidden;background:#fff;margin-top:8px}
+.rte-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:#f3f8fa;border-bottom:1px solid #d5e3e7}
+.rte-toolbar button{border:1px solid #d5e3e7;background:#fff;color:#263e4e;padding:5px 10px;border-radius:3px;font:500 12px Ubuntu,sans-serif;cursor:pointer}
+.rte-toolbar button:hover{border-color:#00badf;color:#00a8c9}
+.rte-editor{min-height:160px;padding:14px;font:14px/1.65 Roboto,sans-serif;color:#263e4e;outline:none}
+.rte-editor:focus{box-shadow:inset 0 0 0 2px rgba(0,186,223,.2)}
+.rte-editor a{color:#00a3c3;text-decoration:underline}
+.rte-editor ul,.rte-editor ol{padding-left:22px;margin:8px 0}
+.carousel-admin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:12px 0 16px}
+.carousel-admin-item{border:1px solid #dce8eb;border-radius:4px;overflow:hidden;background:#f9fdfe}
+.carousel-admin-item img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
+.carousel-admin-actions{display:flex;justify-content:space-between;padding:6px;gap:4px}
+.carousel-admin-actions button{flex:1;border:1px solid #d5e3e7;background:#fff;color:#263e4e;border-radius:3px;padding:4px 0;cursor:pointer}
+.carousel-admin-actions button:disabled{opacity:.35;cursor:default}
+.carousel-admin-actions button.remove{color:#b53333;border-color:#f0d0d0}
+.add-url-btn{align-self:end;height:44px;padding:0 18px;border:0}
+.editor-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.preview-toggle{border:1px solid #00badf;background:#fff;color:#00a8c9;padding:10px 16px;border-radius:3px;font:500 13px Ubuntu,sans-serif;cursor:pointer}
+.preview-toggle:hover,.preview-toggle.active{background:#00badf;color:#fff}
+.preview-frame{border:1px solid #d5e3e7;border-radius:4px;overflow:hidden;background:#fff;margin-top:8px}
+.preview-notice{background:#fff8e6;color:#7c5800;border-bottom:1px solid #f0dfab;padding:10px 16px;font:500 13px Roboto,sans-serif}
+.preview-news-card{padding:20px 24px;border-bottom:1px solid #e7eef0;background:#f8fbfc}
+
+/* Пагінація та фільтр новин */
+.news-header-row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+.news-header-row h2,.news-header-row h1{margin:0}
+.news-filter-tabs{display:flex;gap:8px}
+.news-filter-tabs button{border:1px solid #d5e3e7;background:#fff;color:#46646e;padding:7px 14px;border-radius:3px;font:500 13px Ubuntu,sans-serif;cursor:pointer;transition:.15s}
+.news-filter-tabs button:hover{border-color:#00badf;color:#00a8c9}
+.news-filter-tabs button.active{background:#00badf;border-color:#00badf;color:#fff}
+.news-pagination{display:flex;align-items:center;justify-content:center;gap:6px;margin:28px 0 18px;flex-wrap:wrap}
+.news-pagination button{min-width:36px;height:36px;padding:0 10px;border:1px solid #d5e3e7;background:#fff;color:#263e4e;border-radius:3px;font:500 14px Ubuntu,sans-serif;cursor:pointer;transition:.15s}
+.news-pagination button:hover:not(:disabled){border-color:#00badf;color:#00a8c9}
+.news-pagination button.active{background:#00badf;border-color:#00badf;color:#fff}
+.news-pagination button:disabled{opacity:.4;cursor:default}
+.news-page-dots{padding:0 4px;color:#8a9aa2;font-size:14px}
+
+/* Однакова висота карток і блоків .news-body у сітці новин */
+.news-grid.all-news article{align-self:stretch;display:flex;flex-direction:column}
+.news-grid.all-news article>a:first-child{display:block;flex-shrink:0}
+.news-grid.all-news .news-body{flex:1;display:flex;flex-direction:column}
+.news-grid.all-news .news-body h3{min-height:0;margin:10px 0 12px}
+.news-grid.all-news .news-body p{min-height:0;flex:1;margin:0 0 16px}
+.news-grid.all-news .news-body .text-link{margin-top:auto;align-self:flex-start}
+
+/* Журнал дій в адмінпанелі */
+.audit-table-wrap{background:#fff;margin-top:16px;overflow-x:auto;border:1px solid #e4edef;border-radius:4px}
+.audit-table{width:100%;border-collapse:collapse;font-size:13px}
+.audit-table th{text-align:left;background:#f3f8fa;color:#45616d;padding:12px 14px;border-bottom:1px solid #dce8eb;white-space:nowrap}
+.audit-table td{padding:11px 14px;border-bottom:1px solid #eef4f6;color:#263e4e;vertical-align:top}
+.audit-table td:first-child{white-space:nowrap;color:#6c7d85}
+.audit-badge{display:inline-block;padding:3px 8px;border-radius:3px;background:#e8f8fa;color:#008fab;font:500 12px monospace}
+.audit-badge.warn{background:#fff0f0;color:#b43333}
+.user-create-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.user-actions-cell{display:flex;flex-wrap:wrap;gap:6px}
+.user-actions-cell button{border:1px solid #d5e3e7;background:#fff;color:#263e4e;padding:5px 10px;border-radius:3px;font:500 12px Ubuntu,sans-serif;cursor:pointer}
+.user-actions-cell button:hover{border-color:#00badf;color:#00a8c9}
+.user-actions-cell button.warn{color:#b43333;border-color:#f0d0d0}
+@media(max-width:600px){.user-create-grid{grid-template-columns:1fr}}
+
 /* Структуровані блоки сторінок (сітка 12 колонок, як на оригіналі). */
 .blocks-page{display:flex;flex-direction:column;gap:40px;padding-top:60px;padding-bottom:80px;color:#555}
 .blocks-page .article-body{padding:0;width:auto;line-height:1.7;font-size:15px}
-.b-row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:30px;align-items:start}
-.b-col{grid-column:span var(--span,12);display:flex;flex-direction:column;gap:24px;min-width:0}
+.b-row{display:grid;grid-template-columns:var(--cols,1fr);gap:30px;align-items:start}
+.b-col{display:flex;flex-direction:column;gap:24px;min-width:0}
 .b-title{font:500 24px/1.3 Ubuntu,sans-serif;color:#222;margin:0 0 18px}
 .b-cta .b-title{margin:0}.b-subtitle{margin:6px 0 0;color:#00b5d6;font:500 16px Ubuntu,sans-serif}.b-cta .article-body{margin-top:12px}
 .b-heading{font:500 22px/1.3 Ubuntu,sans-serif;color:#222;margin:0}
@@ -97,5 +284,5 @@
 .b-tile-button{background:#00b5d6;color:#fff;padding:9px 18px;border-radius:3px;font:500 13px Ubuntu,sans-serif}
 .b-cards{display:flex;flex-direction:column}.b-cards article{display:grid;grid-template-columns:200px 1fr;gap:24px;padding:22px 0;border-bottom:1px solid #ececec}.b-cards article:not(:has(img)){grid-template-columns:1fr}
 .b-cards img{width:100%;aspect-ratio:3/2;object-fit:cover}.b-cards h3{font:700 18px/1.35 Ubuntu,sans-serif;margin:0 0 8px;color:#555}.b-cards h3 a:hover{color:#00b5d6}.b-cards time{font-size:12px;color:#888}.b-cards p{font-size:14px;color:#777;margin:10px 0}
-.doctor-contact{margin:4px 0 0;font-size:14px;color:#718491}.doctor-contact a{color:#00afd1}
-@media(max-width:800px){.b-row{grid-template-columns:1fr;gap:24px}.b-col{grid-column:auto}.blocks-page{gap:30px;padding-top:36px}.b-stats{grid-template-columns:repeat(2,1fr)}.b-stats strong{font-size:28px}.b-cards article{grid-template-columns:1fr}.b-tile strong{font-size:22px}}
+@media(max-width:800px){.b-row{grid-template-columns:1fr!important;gap:24px}.blocks-page{gap:30px;padding-top:36px}.b-stats{grid-template-columns:repeat(2,1fr)}.b-stats strong{font-size:28px}.b-cards article{grid-template-columns:1fr}.b-tile strong{font-size:22px}}
+.blocks-page .article-body>:first-child{margin-top:0}.blocks-page .article-body>:last-child{margin-bottom:0}

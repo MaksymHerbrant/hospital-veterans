@@ -3,6 +3,7 @@ import React,{useState} from 'react';
 // Рендер структурованих блоків сторінок (імпортовані зі старого сайту: рядки з колонками, лічильники,
 // слайдер фото, акордеони, вкладки, колектив відділення тощо). Тексти блоків редагуються в адмінпанелі.
 
+const plain=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 const stroke={fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round'};
 function CounterIcon({name}){
  const paths={
@@ -41,11 +42,12 @@ function Block({b,html,renderTeam}){
   case 'html':return <div className="b-html article-body" dangerouslySetInnerHTML={{__html:html(b.html)}}/>;
   case 'stats':return <div className="b-stats">{b.items.map((s,k)=><div key={k}><span className="b-stat-icon"><CounterIcon name={s.icon}/></span><strong>{s.value}</strong><span className="b-stat-line"/><span>{s.label}</span></div>)}</div>;
   case 'separator':return <hr className="b-separator"/>;
-  case 'row':return <div className="b-row">{b.cols.map((c,k)=><div key={k} className="b-col" style={{'--span':c.width}}><Blocks blocks={c.blocks} html={html} renderTeam={renderTeam}/></div>)}</div>;
+  // Ширини колонок рахуються відносно самого рядка: вкладений рядок 3+2 ділить ширину як 3:2.
+  case 'row':return <div className="b-row" style={{'--cols':b.cols.map(c=>`minmax(0,${c.width||1}fr)`).join(' ')}}>{b.cols.map((c,k)=><div key={k} className="b-col"><Blocks blocks={c.blocks} html={html} renderTeam={renderTeam}/></div>)}</div>;
   case 'gallery':return <Gallery images={b.images}/>;
   case 'accordion':return <Accordion block={b} html={html}/>;
   case 'tabs':return <Tabs block={b} html={html}/>;
-  case 'cta':return <div className="b-cta">{b.title&&<h2 className="b-title">{b.title}</h2>}{b.subtitle&&<p className="b-subtitle">{b.subtitle}</p>}{b.html&&<div className="article-body" dangerouslySetInnerHTML={{__html:html(b.html)}}/>}</div>;
+  case 'cta':{const extra=b.html&&plain(b.html)!==plain(b.title+' '+(b.subtitle||''))&&plain(b.html)!==plain(b.title);return <div className="b-cta">{b.title&&<h2 className="b-title">{b.title}</h2>}{b.subtitle&&<p className="b-subtitle">{b.subtitle}</p>}{extra&&<div className="article-body" dangerouslySetInnerHTML={{__html:html(b.html)}}/>}</div>}
   case 'heading':{const H='h'+Math.min(Math.max(Number(b.level)||2,2),4);return <H className="b-heading">{b.text}</H>}
   case 'image':{const img=<img className="b-image" src={b.src} alt={b.alt||''} loading="lazy"/>;return b.href?<a href={b.href}>{img}</a>:img}
   case 'button':return <a className="b-button" href={b.href} {...(/^https?:/.test(b.href)?{target:'_blank',rel:'noopener noreferrer'}:{})}>{b.text} »</a>;

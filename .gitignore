@@ -17,8 +17,13 @@ data/*.tmp
 .env.*
 *.pem
 *.key
+data/admin.json
+data/users.json
+data/audit.jsonl
 
 # Системні файли
 .DS_Store
+Thumbs.db
 *.log
 __pycache__/
+*.pyc
