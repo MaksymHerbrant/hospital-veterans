@@ -20,6 +20,10 @@ data/*.tmp
 data/admin.json
 data/users.json
 data/audit.jsonl
+# База SQLite з даними сайту, користувачами й сесіями (вміст експортується в content.json командою npm run db:export)
+data/*.db
+data/*.db-wal
+data/*.db-shm
 
 # Системні файли
 .DS_Store

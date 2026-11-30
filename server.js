@@ -1,41 +1,38 @@
 import http from 'node:http';
-import { readFile, writeFile, rename, mkdir, stat, appendFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { extname, resolve, sep } from 'node:path';
+import * as store from './lib/db.js';
 
 const port = Number(process.env.PORT || 3001);
 const envPassword = process.env.ADMIN_PASSWORD || '';
-const path = resolve('data/content.json');
-const usersPath = resolve('data/users.json');
-const auditPath = resolve('data/audit.jsonl');
-const sessions = new Map();
+// Усі дані сайту (вміст, користувачі, журнал дій, сесії) зберігаються в SQLite: data/hospital.db.
+// Під час першого запуску порожня база заповнюється з data/content.json, users.json і audit.jsonl.
+const db = store.openDb();
+const seeded = store.seedFromFiles(db);
+if (Object.keys(seeded).length) console.log('Базу заповнено з JSON-файлів:', seeded);
+const sessions = store.sessionStore(db);
+sessions.purgeExpired();
+setInterval(() => sessions.purgeExpired(), 3600000).unref();
 const attempts = new Map();
 const hashPassword = pw => ({ hash: bcrypt.hashSync(String(pw), 12) });
 const verifyHash = async (input, _salt, hash) => bcrypt.compare(String(input || ''), hash);
-const saveUsers = async users => {
- await mkdir(resolve('data'), { recursive: true });
- const tmp = usersPath + '.tmp';
- await writeFile(tmp, JSON.stringify(users, null, 2), 'utf8');
- await rename(tmp, usersPath);
-};
+const saveUsers = async users => store.saveUsers(db, users);
 const readUsers = async () => {
- try {
-  const list = JSON.parse(await readFile(usersPath, 'utf8'));
-  if (Array.isArray(list) && list.length) return list;
- } catch {}
+ const list = store.readUsers(db);
+ if (list.length) return list;
  const now = new Date().toISOString();
- const initialPw = envPassword.length >= 12 ? envPassword : 'admin';
- const initial = [{ login: 'admin', role: 'superadmin', ...hashPassword(initialPw), mustChangePassword: false, active: true, createdAt: now, updatedAt: now }];
+ // Без ADMIN_PASSWORD створюється тимчасовий пароль «admin», який потрібно змінити під час першого входу.
+ const fromEnv = envPassword.length >= 12;
+ const initial = [{ login: 'admin', role: 'superadmin', ...hashPassword(fromEnv ? envPassword : 'admin'), mustChangePassword: !fromEnv, active: true, createdAt: now, updatedAt: now }];
  await saveUsers(initial);
  return initial;
 };
 const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 const auditLog = async (req, action, details = '', user = '—') => {
  try {
-  await mkdir(resolve('data'), { recursive: true });
-  const entry = { time: new Date().toISOString(), ip: clientIp(req), user, action, details };
-  await appendFile(auditPath, JSON.stringify(entry) + '\n', 'utf8');
+  store.addAudit(db, { time: new Date().toISOString(), ip: clientIp(req), user, action, details });
  } catch (e) { console.error('Audit log error:', e); }
 };
 const diffContentChanges = (prev, next) => {
@@ -67,14 +64,10 @@ const mediaRoot = resolve('media');
 const siteTitle = 'Львівський обласний госпіталь ветеранів війн та репресованих ім. Ю. Липи';
 const defaultDesc = 'Львівський обласний госпіталь ветеранів війн та репресованих ім. Ю. Липи — багатопрофільний медичний заклад';
 const defaultImage = '/wp-content/uploads/2024/05/slider0004.jpg';
+// Вміст кешується в пам'яті; кеш оновлюється під час збереження з адмінпанелі.
 let cachedContent = null;
-let cachedMtime = 0;
 const getContent = async () => {
- const info = await stat(path);
- if (!cachedContent || info.mtimeMs !== cachedMtime) {
-  cachedContent = JSON.parse(await readFile(path, 'utf8'));
-  cachedMtime = info.mtimeMs;
- }
+ if (!cachedContent) cachedContent = store.getContent(db);
  return cachedContent;
 };
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -173,7 +166,7 @@ http.createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname.startsWith('/api/')){
    if(req.method !== 'GET' && !sameOrigin(req)) return json(res,403,{error:'Недозволений запит'});
-   if(url.pathname==='/api/content' && req.method==='GET') return json(res,200,JSON.parse(await readFile(path,'utf8')));
+   if(url.pathname==='/api/content' && req.method==='GET') return json(res,200,await getContent());
    if(url.pathname==='/api/login' && req.method==='POST'){
     const ip=clientIp(req);const entry=attempts.get(ip)||{count:0,until:0};
     if(entry.until>Date.now()){await auditLog(req,'login_locked','Перевищено кількість спроб входу');return json(res,429,{error:'Забагато спроб. Спробуйте через 15 хвилин.'});}
@@ -280,16 +273,15 @@ http.createServer(async (req,res)=>{
    }
    if(url.pathname==='/api/audit' && req.method==='GET'){
     const auth=await requireAuth(req,res,{superadmin:true});if(!auth)return;
-    let entries=[];
-    try{const raw=await readFile(auditPath,'utf8');entries=raw.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).reverse().slice(0,500);}catch{}
-    return json(res,200,{entries});
+    return json(res,200,{entries:store.listAudit(db,500)});
    }
    if(url.pathname==='/api/content' && req.method==='PUT'){
     const auth=await requireAuth(req,res);if(!auth)return;
     const data=await readBody(req);if(!Array.isArray(data.pages)||!Array.isArray(data.posts))return json(res,400,{error:'Некоректні дані'});
     const prev=await getContent();
     const changes=diffContentChanges(prev,data);
-    const tmp=path+'.tmp';await writeFile(tmp,JSON.stringify(data,null,2));await rename(tmp,path);cachedContent=data;
+    try{store.saveContent(db,data);}catch(e){return json(res,400,{error:'Не вдалося зберегти: '+e.message});}
+    cachedContent=null;
     for(const c of changes) await auditLog(req,c.action,c.details,auth.user.login);
     if(!changes.length) await auditLog(req,'save_content','Збереження без змін вмісту',auth.user.login);
     return json(res,200,{ok:true});

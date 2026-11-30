@@ -9,7 +9,13 @@
     "preview": "vite preview --host 0.0.0.0",
     "server": "node server.js",
     "start": "node server.js",
-    "set-password": "node scripts/set-password.js"
+    "set-password": "node scripts/set-password.js",
+    "db:import": "node scripts/db.js import",
+    "db:export": "node scripts/db.js export",
+    "db:stats": "node scripts/db.js stats"
+  },
+  "engines": {
+    "node": ">=22.13"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

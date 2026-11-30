@@ -1,9 +1,9 @@
 import bcrypt from 'bcryptjs';
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import { resolve, dirname } from 'node:path';
 import readline from 'node:readline';
+import { openDb, readUsers, saveUsers, seedFromFiles } from '../lib/db.js';
 
-const usersPath = resolve('data/users.json');
+const db = openDb();
+seedFromFiles(db); // якщо база нова — спершу переносимо наявних користувачів із data/users.json
 
 function ask(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -17,9 +17,7 @@ if (p1.length < 4) {
   process.exit(1);
 }
 
-let users = [];
-try { users = JSON.parse(await readFile(usersPath, 'utf8')); } catch {}
-if (!Array.isArray(users)) users = [];
+const users = readUsers(db);
 
 const hash = bcrypt.hashSync(p1, 12);
 const now = new Date().toISOString();
@@ -30,8 +28,6 @@ if (idx >= 0) {
   users.push({ login, role: 'superadmin', hash, mustChangePassword: false, active: true, createdAt: now, updatedAt: now });
 }
 
-await mkdir(dirname(usersPath), { recursive: true });
-const tmp = usersPath + '.tmp';
-await writeFile(tmp, JSON.stringify(users, null, 2), 'utf8');
-await rename(tmp, usersPath);
-console.log(`Користувача «${login}» збережено (bcrypt-хеш у data/users.json).`);
+saveUsers(db, users);
+db.close();
+console.log(`Користувача «${login}» збережено (bcrypt-хеш у базі data/hospital.db).`);

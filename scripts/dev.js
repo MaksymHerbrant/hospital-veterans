@@ -18,5 +18,5 @@ for (const child of children) {
 process.on('SIGINT', () => stop());
 process.on('SIGTERM', () => stop());
 if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD.length < 12) {
-  console.log('Для входу в адмінпанель перед запуском задайте ADMIN_PASSWORD (щонайменше 12 символів).');
+  console.log('ADMIN_PASSWORD не задано: якщо користувачів у базі ще немає, буде створено admin з тимчасовим паролем «admin», який треба змінити під час першого входу.');
 }
