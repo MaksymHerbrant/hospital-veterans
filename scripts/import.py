@@ -136,6 +136,183 @@ def content_node(page_html):
     return tree, (nodes[0] if nodes else None)
 
 
+# ---------------------------------------------------------------- структуровані блоки сторінок
+# Сторінки старого сайту зібрані конструктором WPBakery: рядки (vc_row) з колонками (vc_col-sm-N),
+# у колонках — віджети. Зберігаємо цю структуру як дані, щоб сайт рендерив її власними компонентами,
+# а адмінпанель дозволяла редагувати тексти блоків.
+
+def has_class(el, name):
+    return name in (el.get('class') or '').split()
+
+
+def el_text(el):
+    for br in el.xpath('.//br'):
+        br.tail = ' ' + (br.tail or '')
+    return text(html.tostring(el, encoding='unicode'))
+
+
+def inner_html(el):
+    return (el.text or '') + ''.join(html.tostring(c, encoding='unicode') for c in el)
+
+
+def icon_name(el):
+    """'kwicon-fa-bed', 'fas fa-user-md' → 'bed', 'user-md'."""
+    for i in el.xpath('.//i[@class]'):
+        for c in i.get('class').split():
+            m = re.match(r'(?:kwicon-)?fa-(.+)', c)
+            if m and m.group(1) not in ('fw', 'lg', '2x', '3x'):
+                return m.group(1)
+    return ''
+
+
+def widget(el):
+    """Перетворює віджет на блок; None — якщо це не віджет."""
+    if has_class(el, 'tm-fid'):
+        inner = el.xpath('.//*[contains(@class,"tm-fid-inner")]')
+        num = el.xpath('.//*[@data-to]')
+        label = el.xpath('.//*[contains(@class,"tm-fld-contents")]/h3')
+        value = num[0].get('data-to') if num else (el_text(inner[0]) if inner else '')
+        if num:
+            value = (num[0].get('data-before') or '') + value + (num[0].get('data-after') or '')
+        return {'type': 'counter', 'value': value, 'label': el_text(label[0]) if label else '', 'icon': icon_name(el)}
+    if has_class(el, 'vc_tta-container'):
+        title = el.xpath('./h2')
+        kind = 'tabs' if el.xpath('.//*[contains(@class,"vc_tta-tabs")]') else 'accordion'
+        items = []
+        for p in el.xpath('.//*[contains(concat(" ",@class," ")," vc_tta-panel ")]'):
+            t = p.xpath('.//*[contains(@class,"vc_tta-title-text")]')
+            body = p.xpath('.//*[contains(@class,"vc_tta-panel-body")]')
+            items.append({'title': el_text(t[0]) if t else '', 'html': clean(inner_html(body[0])) if body else ''})
+        return {'type': kind, 'title': el_text(title[0]) if title else '', 'items': items}
+    if has_class(el, 'vc_images_carousel') or has_class(el, 'wpb_gallery') or has_class(el, 'wpb_images_carousel'):
+        imgs = [{'src': real_src(i), 'alt': i.get('alt') or ''} for i in el.xpath('.//img') if real_src(i)]
+        return {'type': 'gallery', 'images': imgs} if imgs else None
+    if has_class(el, 'wpb_single_image'):
+        img = el.xpath('.//img')
+        if not img or not real_src(img[0]):
+            return {'type': 'skip'}
+        a = el.xpath('.//a[@href]')
+        return {'type': 'image', 'src': real_src(img[0]), 'alt': img[0].get('alt') or '', 'href': a[0].get('href') if a else ''}
+    if has_class(el, 'vc-hoverbox-wrapper'):
+        front = el.xpath('.//*[contains(@class,"vc-hoverbox-front")]')
+        bg = re.search(r'url\(([^)]+)\)', (front[0].get('style') or '') + (front[0].get('data-bg') or '')) if front else None
+        h = el.xpath('.//*[contains(@class,"vc-hoverbox-front")]//*[self::h1 or self::h2 or self::h3 or self::h4]')
+        a = el.xpath('.//a[@href]')
+        return {'type': 'tile', 'title': el_text(h[0]) if h else '', 'image': bg.group(1).strip('\'" ') if bg else '',
+                'href': a[0].get('href') if a else '', 'button': el_text(a[0]) if a else ''}
+    if has_class(el, 'vc_cta3-container'):
+        h2, h4 = el.xpath('.//h2'), el.xpath('.//h4')
+        body = el.xpath('.//*[contains(@class,"vc_cta3-content")]/*[not(self::header)]')
+        return {'type': 'cta', 'title': el_text(h2[0]) if h2 else '', 'subtitle': el_text(h4[0]) if h4 else '',
+                'html': clean(''.join(html.tostring(b, encoding='unicode') for b in body))}
+    if has_class(el, 'vc_custom_heading') or has_class(el, 'thememount-heading'):
+        tag = next((x.tag for x in el.iter() if isinstance(x.tag, str) and re.fullmatch(r'h[1-6]', x.tag)), 'h2')
+        return {'type': 'heading', 'text': el_text(el), 'level': int(tag[1]) if tag[0] == 'h' else 2}
+    if has_class(el, 'vc_separator'):
+        return {'type': 'separator'}
+    if has_class(el, 'vc_btn3-container'):
+        a = el.xpath('.//a')
+        return {'type': 'button', 'text': el_text(a[0]), 'href': a[0].get('href') or ''} if a else {'type': 'skip'}
+    if has_class(el, 'tm-list'):
+        return {'type': 'list', 'items': [el_text(li) for li in el.xpath('./li') if el_text(li)]}
+    if has_class(el, 'tm-box'):
+        a = el.xpath('.//a[contains(@href,"/team-members/")]')
+        if a:
+            return {'type': 'team', 'doctors': [unquote(urlparse(a[0].get('href')).path.strip('/').split('/')[-1])]}
+        link = el.xpath('.//h4//a[@href]') or el.xpath('.//a[@href]')
+        img = el.xpath('.//img')
+        date = el.xpath('.//*[contains(@class,"tm-blogbox-date")]')
+        desc = el.xpath('.//*[contains(@class,"thememount-blogbox-desc")]')
+        return {'type': 'cards', 'items': [{'title': el_text(link[0]) if link else el_text(el)[:120], 'href': link[0].get('href') if link else '',
+                                            'image': real_src(img[0]) if img else '', 'date': el_text(date[0]) if date else '',
+                                            'text': el_text(desc[0]) if desc else ''}]}
+    if has_class(el, 'wpb_text_column') or has_class(el, 'wpb_raw_html') or has_class(el, 'wpb_video_widget') \
+            or has_class(el, 'vc_icon_element') or has_class(el, 'tm-sbox'):
+        return html_block(el)
+    return None
+
+
+def html_block(el):
+    body = clean(html.tostring(el, encoding='unicode'))
+    if not text(body) and '<img' not in body and '<iframe' not in body:
+        return {'type': 'skip'}
+    return {'type': 'html', 'html': body}
+
+
+def merge(blocks, b):
+    """Сусідні картки лікарів/новин зливаються в один блок."""
+    if b is None or b['type'] == 'skip':
+        return
+    if b['type'] == 'group':
+        for x in b['blocks']:
+            merge(blocks, x)
+        return
+    if blocks and b['type'] in ('team', 'cards') and blocks[-1]['type'] == b['type']:
+        key = 'doctors' if b['type'] == 'team' else 'items'
+        blocks[-1][key] += b[key]
+    else:
+        blocks.append(b)
+
+
+def desktop_hidden(el):
+    """WPBakery дублює деякі блоки для телефонів і ховає їх на комп'ютері — беремо версію для комп'ютера."""
+    cls = (el.get('class') or '').split()
+    return 'vc_hidden-lg' in cls or 'vc_hidden-md' in cls
+
+
+def widgets_in(container, blocks):
+    for ch in container:
+        if not isinstance(ch.tag, str) or ch.tag in ('script', 'style', 'noscript') or desktop_hidden(ch):
+            continue
+        if has_class(ch, 'vc_row'):
+            merge(blocks, row_block(ch))
+            continue
+        b = widget(ch)
+        if b is not None:
+            merge(blocks, b)
+        elif ch.xpath('.//*[contains(@class,"vc_row") or contains(@class,"wpb_content_element") or contains(@class,"tm-fid") or contains(@class,"tm-box") or contains(@class,"vc_tta-container") or contains(@class,"tm-list") or contains(@class,"vc_cta3-container") or contains(@class,"vc-hoverbox-wrapper") or contains(@class,"vc_btn3-container")]'):
+            widgets_in(ch, blocks)
+        elif text(html.tostring(ch, encoding='unicode')) or ch.xpath('.//img|.//iframe'):
+            merge(blocks, html_block(ch))
+
+
+def row_block(row):
+    cols = []
+    for col in [c for c in row.xpath('./*[contains(@class,"wpb_column")]') if not desktop_hidden(c)] or [row]:
+        m = re.search(r'vc_col-sm-(\d+)', col.get('class') or '')
+        inner = []
+        widgets_in(col, inner)
+        cols.append({'width': int(m.group(1)) if m else 12, 'blocks': inner})
+    cols = [c for c in cols if c['blocks']] or []
+    if not cols:
+        return None
+    if all(len(c['blocks']) == 1 and c['blocks'][0]['type'] == 'counter' for c in cols):
+        return {'type': 'stats', 'items': [{k: v for k, v in c['blocks'][0].items() if k != 'type'} for c in cols]}
+    if len(cols) == 1 and cols[0]['width'] == 12:
+        return {'type': 'group', 'blocks': cols[0]['blocks']}
+    return {'type': 'row', 'cols': cols}
+
+
+def page_blocks(node):
+    if node is None or not node.xpath('.//*[contains(@class,"vc_row")]'):
+        return None
+    blocks = []
+    widgets_in(node, blocks)
+    flat = []
+    for b in blocks:  # групи верхнього рівня розгортаємо
+        flat.extend(b['blocks'] if b['type'] == 'group' else [b])
+    return flat or None
+
+
+def walk_blocks(blocks, fn):
+    """Застосовує fn до кожного блоку, включно з вкладеними."""
+    for b in blocks or []:
+        fn(b)
+        for c in b.get('cols', []):
+            walk_blocks(c['blocks'], fn)
+        walk_blocks(b.get('blocks'), fn)
+
+
 # ---------------------------------------------------------------- сторінки й новини
 
 def fetch_page(p):
@@ -148,6 +325,10 @@ def fetch_page(p):
             item['intro'] = next((text(html.tostring(x, encoding='unicode')) for x in node.xpath('.//p')
                                   if len(text(html.tostring(x, encoding='unicode'))) > 80), '')
             item['_node'] = node
+        if node is not None:
+            blocks = page_blocks(html.fromstring(html.tostring(node, encoding='unicode')))
+            if blocks:
+                item['blocks'] = blocks
     except Exception as e:
         print('  ! сторінка', p['link'], e)
         body = clean(re.sub(r'\[[^\]]+\]', '', p['content']['rendered']))
@@ -234,12 +415,23 @@ def fetch_doctor(url):
               for a in node.xpath('.//*[contains(@class,"thememount-team-cat-links")]//a[@href]')]
     img = node.xpath('.//*[contains(@class,"thememount-team-img")]//img')
     photo = real_src(img[0]) if img else ''
+    contacts = []
     for left in node.xpath('.//*[contains(@class,"single-team-left")]'):
+        for a in left.xpath('.//a[starts-with(@href,"mailto:") or starts-with(@href,"tel:")]'):
+            value = a.get('href').split(':', 1)[1].strip()
+            if any(c['value'] == value for c in contacts):
+                continue
+            contacts.append({'label': 'E-mail' if a.get('href').startswith('mailto') else 'Телефон', 'value': value, 'href': a.get('href').strip()})
+        for label, value in re.findall(r'(E-?mail|Телефон|Тел\.)\s*:\s*([^\s,;]+(?:\s?[\d()+-]+)*)', left.text_content(), re.I):
+            if not any(c['value'] == value.strip() for c in contacts):
+                kind = 'E-mail' if 'mail' in label.lower() else 'Телефон'
+                contacts.append({'label': kind, 'value': value.strip(), 'href': ('mailto:' if kind == 'E-mail' else 'tel:') + value.strip()})
         left.drop_tree()
     slug = unquote(urlparse(url).path.strip('/').split('/')[-1])
     return {'id': 'doctor-' + slug, 'slug': slug, 'name': name,
             'position': text(html.tostring(pos[0], encoding='unicode')) if pos else '',
-            'groups': groups, 'photo': photo, 'content': clean(html.tostring(node, encoding='unicode')), 'source': url}
+            'groups': groups, 'photo': photo, 'contacts': contacts,
+            'content': clean(html.tostring(node, encoding='unicode')), 'source': url}
 
 
 def fetch_project(url):
@@ -305,6 +497,30 @@ class Relinker:
         for el in root.xpath('.//img[@src]'):
             el.set('src', self.url(el.get('src'), 'src'))
         return ''.join(html.tostring(e, encoding='unicode', method='html') for e in root)
+
+
+def relink_blocks(rl, blocks):
+    def fix(b):
+        if b.get('html'):
+            b['html'] = rl.html(b['html'])
+        for it in b.get('items', []) if b['type'] in ('accordion', 'tabs') else []:
+            it['html'] = rl.html(it['html'])
+        for img in b.get('images', []):
+            img['src'] = rl.url(img['src'], 'src')
+        if b['type'] == 'image':
+            b['src'] = rl.url(b['src'], 'src')
+            if b.get('href'):
+                b['href'] = rl.url(b['href'], 'src' if '/wp-content/uploads/' in b['href'] else 'href')
+        if b['type'] == 'button':
+            b['href'] = rl.url(b['href'])
+        if b['type'] == 'tile':
+            b['href'] = rl.url(b['href']) if b['href'] else ''
+            b['image'] = rl.url(b['image'], 'src') if b['image'] else ''
+        if b['type'] == 'cards':
+            for it in b['items']:
+                it['href'] = rl.url(it['href']) if it['href'] else ''
+                it['image'] = rl.url(it['image'], 'src') if it['image'] else ''
+    walk_blocks(blocks, fix)
 
 
 def download(items, workers=8):
@@ -414,6 +630,7 @@ def main():
     for coll in (pages, posts, doctors, projects):
         for x in coll:
             x['content'] = rl.html(x['content'])
+            relink_blocks(rl, x.get('blocks'))
     for x in posts + projects:
         if x.get('image') and is_old_site(x['image']):
             x['image'] = rl.url(x['image'], 'src')
@@ -451,6 +668,7 @@ def main():
         for coll in (pages, posts, doctors, projects):
             for x in coll:
                 x['content'] = rl.html(x['content'])
+                relink_blocks(rl, x.get('blocks'))
     if rl.unresolved:
         print(f'    посилань на старий сайт без локальної сторінки: {len(rl.unresolved)}')
         for k, n in sorted(rl.unresolved.items(), key=lambda x: -x[1])[:15]:
