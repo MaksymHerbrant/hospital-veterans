@@ -1,0 +1,29 @@
+# Тестовий деплой на Render (Blueprint): New → Blueprint → вибрати цей репозиторій.
+# Це версія для перегляду й правок замовником, а не робочий хостинг:
+# - база SQLite створюється заново з data/content.json під час кожного запуску
+#   (безкоштовний тариф не має постійного диска, тож правки з адмінки зникають після перезапуску чи деплою);
+# - фото й документи, яких немає на сервері, підвантажуються з оригінального сайту;
+# - сайт закритий від індексації пошуковиками.
+services:
+  - type: web
+    name: hospital-veterans-test
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # Пароль суперадміна «admin»: Render згенерує випадковий, його видно в Dashboard → Environment.
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: MEDIA_FALLBACK_URL
+        value: https://hospital-veterans.lviv.ua
+      - key: NOINDEX
+        value: "1"

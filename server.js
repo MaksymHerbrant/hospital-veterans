@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { extname, resolve, sep } from 'node:path';
@@ -29,7 +30,8 @@ const readUsers = async () => {
  await saveUsers(initial);
  return initial;
 };
-const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+// За проксі (Render тощо) справжній IP — останній у X-Forwarded-For: перші значення клієнт може підставити сам.
+const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').map(x => x.trim()).filter(Boolean).pop() || '';
 const auditLog = async (req, action, details = '', user = '—') => {
  try {
   store.addAudit(db, { time: new Date().toISOString(), ip: clientIp(req), user, action, details });
@@ -60,7 +62,11 @@ const diffContentChanges = (prev, next) => {
  return changes;
 };
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.ico':'image/x-icon','.pdf':'application/pdf','.doc':'application/msword','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.xls':'application/vnd.ms-excel','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','.zip':'application/zip','.mp4':'video/mp4'};
-const mediaRoot = resolve('media');
+const mediaRoot = resolve(process.env.MEDIA_ROOT || 'media');
+// Якщо файлу немає локально (наприклад, на тестовому сервері без папки media/), перенаправляємо на цю адресу.
+const mediaFallback = (process.env.MEDIA_FALLBACK_URL || '').replace(/\/$/, '');
+// NOINDEX=1 забороняє пошуковикам індексувати сайт (для тестових копій).
+const noindex = ['1', 'true', 'yes'].includes(String(process.env.NOINDEX || '').toLowerCase());
 const siteTitle = 'Львівський обласний госпіталь ветеранів війн та репресованих ім. Ю. Липи';
 const defaultDesc = 'Львівський обласний госпіталь ветеранів війн та репресованих ім. Ю. Липи — багатопрофільний медичний заклад';
 const defaultImage = '/wp-content/uploads/2024/05/slider0004.jpg';
@@ -164,6 +170,11 @@ const requireAuth = async (req, res, { superadmin = false, allowTemp = false } =
 http.createServer(async (req,res)=>{
  try {
   const url=new URL(req.url,'http://localhost');
+  if(noindex){
+   res.setHeader('X-Robots-Tag','noindex, nofollow');
+   if(url.pathname==='/robots.txt'){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});return res.end('User-agent: *\nDisallow: /\n');}
+  }
+  if(url.pathname==='/healthz')return json(res,200,{ok:true});
   if(url.pathname.startsWith('/api/')){
    if(req.method !== 'GET' && !sameOrigin(req)) return json(res,403,{error:'Недозволений запит'});
    if(url.pathname==='/api/content' && req.method==='GET') return json(res,200,await getContent());
@@ -309,10 +320,16 @@ http.createServer(async (req,res)=>{
    // Фото й документи, перенесені зі старого сайту скриптом імпорту.
    const file=resolve(mediaRoot,'.'+decodeURIComponent(url.pathname));
    if(!file.startsWith(mediaRoot+sep))return json(res,403,{error:'Заборонено'});
-   let contents;try{contents=await readFile(file);}catch{return json(res,404,{error:'Файл не знайдено'});}
+   let info;try{info=await stat(file);}catch{}
+   if(!info?.isFile()){
+    if(mediaFallback){res.writeHead(302,{Location:mediaFallback+url.pathname,'Cache-Control':'public, max-age=3600'});return res.end();}
+    return json(res,404,{error:'Файл не знайдено'});
+   }
    const type=mime[extname(file).toLowerCase()]||'application/octet-stream';
-   res.writeHead(200,{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=86400',...(type==='image/svg+xml'?{'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'"}:{})});
-   return res.end(contents);
+   res.writeHead(200,{'Content-Type':type,'Content-Length':info.size,'X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=86400',...(type==='image/svg+xml'?{'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'"}:{})});
+   // Файл віддається потоком, а не читається в пам'ять цілком (є документи понад 100 МБ).
+   createReadStream(file).on('error',()=>res.destroy()).pipe(res);
+   return;
   }
   const dist=resolve('dist');const requested=resolve(dist,'.'+decodeURIComponent(url.pathname));if(requested!==dist&&!requested.startsWith(dist+sep))return json(res,403,{error:'Заборонено'});
   let file=requested;let contents;try{contents=await readFile(file);}catch{file=resolve(dist,'index.html');contents=await readFile(file);}
