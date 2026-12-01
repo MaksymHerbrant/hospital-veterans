@@ -1,5 +1,6 @@
 import React,{useEffect,useState,useRef} from 'react';
 import Header from './Header';
+import {getMenu} from './menu.js';
 import Footer from './Footer';
 import BenefitIcon from './BenefitIcon';
 import {useNewsPagination,NewsPagination,trimExcerpt} from './Content';
@@ -20,14 +21,14 @@ const page=slug=>'/page/'+encodeURIComponent(slug);
 function ActionIcon({calendar=false}){return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{calendar?<><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2M8 18h2"/></>:<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19 19 0 0 1-8.3-3 19 19 0 0 1-5.9-5.9 19 19 0 0 1-3-8.3A2 2 0 0 1 4.6 2.5h3a2 2 0 0 1 2 1.7l.4 2.8a2 2 0 0 1-.6 1.7L8.2 9.9a15 15 0 0 0 5.9 5.9l1.2-1.2a2 2 0 0 1 1.7-.6l2.8.4a2 2 0 0 1 2.2 2.5z"/>}</svg>}
  export default function Home(){
  const touchStart=useRef(null);
- const [slide,setSlide]=useState(0),[posts,setPosts]=useState([]),[teams,setTeams]=useState([]),[open,setOpen]=useState(departments[0].slug);
+ const [slide,setSlide]=useState(0),[posts,setPosts]=useState([]),[teams,setTeams]=useState([]),[menuData,setMenuData]=useState(undefined),[open,setOpen]=useState(departments[0].slug);
  const newsRef=useRef(null);
  const {visible:visiblePosts,page:newsPage,setPage:setNewsPage,totalPages:newsTotalPages,monthOnly,setMonthOnly,monthCount}=useNewsPagination(posts);
- useEffect(()=>{fetch('/api/content').then(r=>r.json()).then(d=>{setPosts(d.posts||[]);setTeams(d.teams||[])}).catch(()=>{});},[]);
+ useEffect(()=>{fetch('/api/content').then(r=>r.json()).then(d=>{setPosts(d.posts||[]);setTeams(d.teams||[]);setMenuData(getMenu(d))}).catch(()=>{});},[]);
  useEffect(()=>{const timer=setInterval(()=>setSlide(x=>(x+1)%slides.length),5000);return()=>clearInterval(timer)},[]);
  const change=amount=>setSlide(i=>(i+amount+slides.length)%slides.length);
  const s=slides[slide];
- return <><Header teams={teams}/><main className="original-home">
+ return <><Header teams={teams} menu={menuData}/><main className="original-home">
  <section className="reference-hero" onTouchStart={e=>{touchStart.current=e.touches[0]?.clientX??null}} onTouchEnd={e=>{if(touchStart.current===null)return;const dx=(e.changedTouches[0]?.clientX??touchStart.current)-touchStart.current;if(Math.abs(dx)>55)change(dx<0?1:-1);touchStart.current=null}}>{slides.map((item,i)=><div key={item.image} aria-hidden="true" className={"slide-background "+(i===slide?"active":"")} style={{backgroundImage:`url('${base+item.image}')`}}/>)}<div className="reference-hero-inner"><div key={slide} className="reference-hero-copy slide-content"><h1>{s.title}<span>{s.accent}</span></h1>{s.kicker&&<p className="hero-kicker">{s.kicker}</p>}<p>{s.description}</p><a className="reference-hero-button" href={booking} target="_blank" rel="noopener noreferrer">Онлайн-запис на прийом</a><small>{s.doctor}</small></div></div><button className="slide-arrow previous" aria-label="Попередній слайд" onClick={()=>change(-1)}>❮</button><button className="slide-arrow next" aria-label="Наступний слайд" onClick={()=>change(1)}>❯</button></section>
  <div className="reference-wrap">
  <section className="home-values" aria-label="Наші переваги">{values.map((v,i)=><div key={v.title} className={'value-card'+(i===2?' value-card-accent':'')}><span className="value-icon"><BenefitIcon type={valueIcons[i]}/></span><div><h2>{v.title}</h2><p>{v.text}</p></div></div>)}</section>

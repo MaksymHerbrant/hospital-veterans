@@ -3,6 +3,7 @@ import Header, {departments,departmentUrl} from './Header';
 import Footer from './Footer';
 import BenefitIcon from './BenefitIcon';
 import Blocks from './Blocks';
+import {getMenu,DEFAULT_MENU} from './menu.js';
 const request=async(url,options)=>{const r=await fetch(url,options);const d=await r.json();if(!r.ok)throw Error(d.error||'Помилка запиту');return d;};
 const urlFor=(item,type)=>`/${type}/${encodeURIComponent(item.slug)}`;
 const same=(a,b)=>{try{return decodeURIComponent(a)===decodeURIComponent(b)}catch{return a===b}};
@@ -30,7 +31,20 @@ function internalLinks(markup,data){
  }
  return doc.body.innerHTML;
 }
-function Shell({children,teams}){return <><Header teams={teams}/>{children}<Footer/></>}
+// Перелік підрозділів на /pages — це підменю пункту «Структура госпіталю» (пункт з посиланням /pages).
+function structureLinks(menu){const item=menu.find(x=>x.href==='/pages'&&x.children?.length);return item?item.children.filter(c=>c.href!=='/pages'):departments.map(([title,slug])=>({id:slug,title,href:departmentUrl(slug)}))}
+// Перегляд фото з тексту на весь екран (клік по фото), зі стрілками між фото однієї сторінки.
+function Lightbox(){
+ const [view,setView]=useState(null);
+ useEffect(()=>{
+  const click=e=>{const img=e.target.closest?.('.article-body img, .page-cover img');if(!img||img.closest('a')||img.closest('.rte-editor'))return;const root=img.closest('.article-body')||img.closest('main')||document;const list=[...root.querySelectorAll('img')].filter(x=>!x.closest('a')&&x.naturalWidth>120);const i=list.indexOf(img);if(i<0)return;e.preventDefault();setView({list:list.map(x=>({src:x.currentSrc||x.src,alt:x.alt,caption:x.closest('figure')?.querySelector('figcaption')?.textContent||''})),i});};
+  document.addEventListener('click',click);return()=>document.removeEventListener('click',click);
+ },[]);
+ useEffect(()=>{if(!view)return;const key=e=>{if(e.key==='Escape')setView(null);if(e.key==='ArrowRight')setView(v=>({...v,i:(v.i+1)%v.list.length}));if(e.key==='ArrowLeft')setView(v=>({...v,i:(v.i-1+v.list.length)%v.list.length}))};document.addEventListener('keydown',key);document.body.style.overflow='hidden';return()=>{document.removeEventListener('keydown',key);document.body.style.overflow=''}},[view]);
+ if(!view)return null;const cur=view.list[view.i],n=view.list.length;const go=d=>e=>{e.stopPropagation();setView(v=>({...v,i:(v.i+d+n)%n}))};
+ return <div className="lightbox" role="dialog" aria-modal="true" aria-label="Перегляд фото" onClick={()=>setView(null)}><img src={cur.src} alt={cur.alt} onClick={e=>e.stopPropagation()}/>{(cur.caption||n>1)&&<p>{cur.caption}{n>1&&<span>{view.i+1} / {n}</span>}</p>}{n>1&&<><button type="button" className="lightbox-prev" onClick={go(-1)} aria-label="Попереднє фото">‹</button><button type="button" className="lightbox-next" onClick={go(1)} aria-label="Наступне фото">›</button></>}<button type="button" className="lightbox-close" aria-label="Закрити">×</button></div>;
+}
+function Shell({children,teams,menu}){return <><Header teams={teams} menu={menu}/>{children}<Footer/><Lightbox/></>}
 function Banner({crumb,title,date}){return <div className="page-banner"><div className="wrap"><a href="/">Головна</a> / {crumb}<h1>{title}</h1>{date&&<time>{date}</time>}</div></div>}
 function counterIconType(icon=''){
  const s=icon.toLowerCase();
@@ -134,9 +148,10 @@ useEffect(()=>{
  else if(item)title=`${item.title||item.name} — ${baseTitle}`;
  document.title=title;
 },[type,slug,item]);
-const S=({children})=><Shell teams={teams}>{children}</Shell>;
+const menu=data?getMenu(data):DEFAULT_MENU;
+const S=({children})=><Shell teams={teams} menu={menu}>{children}</Shell>;
 if(error)return <S><main className="wrap section">Не вдалося завантажити матеріали: {error}</main></S>;if(!data)return <S><main className="wrap section">Завантаження…</main></S>;
-if(type==='pages')return <S><main className="wrap section"><div className="section-label">ЛЬВІВСЬКИЙ ОБЛАСНИЙ ГОСПІТАЛЬ</div><h1 className="page-title">Структура госпіталю</h1><div className="directory">{departments.map(([title,slug])=><a href={departmentUrl(slug)} key={slug}>{title}<span>→</span></a>)}</div></main></S>;
+if(type==='pages')return <S><main className="wrap section"><div className="section-label">ЛЬВІВСЬКИЙ ОБЛАСНИЙ ГОСПІТАЛЬ</div><h1 className="page-title">Структура госпіталю</h1><div className="directory">{structureLinks(menu).map(l=><a href={l.href} key={l.id}>{l.title}<span>→</span></a>)}</div></main></S>;
 if(type==='news'&&!slug)return <S><AllNewsPage posts={data.posts}/></S>;
 if(type==='likari'){const params=new URLSearchParams(location.search),q=(params.get('q')||'').trim().toLowerCase(),g=params.get('g')||'';const list=(data.doctors||[]).filter(d=>(!q||d.name.toLowerCase().includes(q))&&(!g||d.groups?.some(x=>same(x.slug,g))));const team=teams.find(t=>same(t.slug,g));return <S><main><Banner crumb="Пошук лікаря" title={q?`Результати пошуку для «${params.get('q').trim()}»`:'Пошук лікаря'}/><div className="wrap section">{team&&<p className="search-scope">Відділення: <a href={urlFor(team,'team-group')}>{team.title}</a></p>}<p className="search-count">Знайдено лікарів: {list.length}</p><DoctorGrid list={list}/></div></main></S>}
 if(item && ['platni-poslugy','platni-poslugy-kardioczentr'].includes(item.slug)) return <PaidServices data={data} item={item}/>;
@@ -148,9 +163,9 @@ if(type==='page'&&item.department)return <S><DepartmentPage item={item} data={da
 const crumb=type==='news'?'Новини':type==='project'?'Проекти реконструкції':'Інформація';
 // Сторінки без окремого шаблону відділення рендеряться структурованими блоками (розкладка оригіналу).
 if(type==='page'&&item.blocks?.length&&item.slug!=='administracziya-gospitalyu'){const team=slugs=>{const list=slugs.map(s=>(data.doctors||[]).find(d=>same(d.slug,s))).filter(Boolean);return list.length?<DoctorGrid list={list}/>:null};return <S><main><Banner crumb={crumb} title={item.title} date={item.date}/><div className="wrap blocks-page"><Blocks blocks={item.blocks} html={h=>internalLinks(h,data)} renderTeam={team}/></div></main></S>}
-return <S><main><Banner crumb={crumb} title={item.title} date={item.date}/><article className={"wrap article-body "+(item.slug==='administracziya-gospitalyu'?'administration-page':'')} dangerouslySetInnerHTML={{__html:internalLinks(item.content,data)}}/></main></S>}
+return <S><main><Banner crumb={crumb} title={item.title} date={item.date}/>{type==='page'&&item.image&&<div className="wrap page-cover"><img src={item.image} alt=""/></div>}{item.status==='draft'&&<p className="wrap draft-notice">Чернетка: цю сторінку бачать лише адміністратори. Опублікуйте її в адмінпанелі, щоб вона стала доступною відвідувачам.</p>}<article className={"wrap article-body "+(item.slug==='administracziya-gospitalyu'?'administration-page':'')} dangerouslySetInnerHTML={{__html:internalLinks(item.content,data)}}/></main></S>}
 
-function PaidServices({data,item}){const [query,setQuery]=useState('');const department=item.slug.includes('kardioczentr')?'Кардіоцентр':'Госпіталь';const list=(data.services||[]).filter(x=>x.department===department && (x.name+' '+x.category+' '+(x.group||'')).toLowerCase().includes(query.toLowerCase()));const categories=[...new Set(list.map(x=>x.category))];return <Shell teams={data.teams||[]}><main><Banner crumb="Платні послуги" title={`Платні послуги — ${department.toLowerCase()}`}/><div className="wrap section"><p className="paid-intro">{item.intro||<>Ознайомтеся з переліком платних послуг. Для уточнення інформації зателефонуйте до контакт-центру: <a href="tel:0800203050">0 800 20 30 50</a>.</>}</p><div className="paid-switch"><a className={department==='Госпіталь'?'selected':''} href="/page/platni-poslugy">Госпіталь</a><a className={department==='Кардіоцентр'?'selected':''} href="/page/platni-poslugy-kardioczentr">Кардіоцентр</a></div><label className="search-label">Пошук послуги<input className="search" placeholder="Наприклад, консультація або аналіз" value={query} onChange={e=>setQuery(e.target.value)}/></label>{categories.map(category=><section className="price-category" key={category}><h2>{category}</h2><table><thead><tr><th>Послуга</th><th>Вартість, грн</th></tr></thead><tbody>{list.filter(x=>x.category===category).map(x=><tr key={x.id}><td>{x.group&&<small>{x.group} · </small>}{x.name}</td><td>{x.price}</td></tr>)}</tbody></table></section>)}{!list.length&&<p>Послуг за вашим запитом не знайдено.</p>}</div></main></Shell>}
+function PaidServices({data,item}){const [query,setQuery]=useState('');const department=item.slug.includes('kardioczentr')?'Кардіоцентр':'Госпіталь';const list=(data.services||[]).filter(x=>x.department===department && (x.name+' '+x.category+' '+(x.group||'')).toLowerCase().includes(query.toLowerCase()));const categories=[...new Set(list.map(x=>x.category))];return <Shell teams={data.teams||[]} menu={getMenu(data)}><main><Banner crumb="Платні послуги" title={`Платні послуги — ${department.toLowerCase()}`}/><div className="wrap section"><p className="paid-intro">{item.intro||<>Ознайомтеся з переліком платних послуг. Для уточнення інформації зателефонуйте до контакт-центру: <a href="tel:0800203050">0 800 20 30 50</a>.</>}</p><div className="paid-switch"><a className={department==='Госпіталь'?'selected':''} href="/page/platni-poslugy">Госпіталь</a><a className={department==='Кардіоцентр'?'selected':''} href="/page/platni-poslugy-kardioczentr">Кардіоцентр</a></div><label className="search-label">Пошук послуги<input className="search" placeholder="Наприклад, консультація або аналіз" value={query} onChange={e=>setQuery(e.target.value)}/></label>{categories.map(category=><section className="price-category" key={category}><h2>{category}</h2><table><thead><tr><th>Послуга</th><th>Вартість, грн</th></tr></thead><tbody>{list.filter(x=>x.category===category).map(x=><tr key={x.id}><td>{x.group&&<small>{x.group} · </small>}{x.name}</td><td>{x.price}</td></tr>)}</tbody></table></section>)}{!list.length&&<p>Послуг за вашим запитом не знайдено.</p>}</div></main></Shell>}
 
 export function ContentPreview({kind,item,data}){
  const safeData=data||{pages:[],posts:[],projects:[],doctors:[],teams:[]};
@@ -164,6 +179,7 @@ export function ContentPreview({kind,item,data}){
  return <>
   {kind==='posts'&&<div className="preview-news-card"><div className="section-label" style={{marginBottom:12}}>КАРТКА В СПИСКУ НОВИН</div><div className="news-grid all-news" style={{gridTemplateColumns:'minmax(0,360px)'}}><article>{item.image&&<img src={item.image} alt=""/>}<div className="news-body"><time>{item.date}</time><h3>{item.title||'Без заголовка'}</h3><p>{item.excerpt}</p><span className="text-link">Читати далі →</span></div></article></div></div>}
   <Banner crumb={crumb} title={item.title||'Без заголовка'} date={item.date}/>
+  {kind==='pages'&&item.image&&<div className="wrap page-cover"><img src={item.image} alt=""/></div>}
   <article className={"wrap article-body "+(item.slug==='administracziya-gospitalyu'?'administration-page':'')} dangerouslySetInnerHTML={{__html:internalLinks(item.content,safeData)}}/>
  </>;
 }

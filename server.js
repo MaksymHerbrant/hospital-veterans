@@ -1,10 +1,11 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { extname, resolve, sep } from 'node:path';
 import * as store from './lib/db.js';
+import { validateMenu, cleanMenu, onlyAdditions, getMenu, pageSlugFromHref, normSlug, SLUG_RE } from './src/menu.js';
 
 const port = Number(process.env.PORT || 3001);
 const envPassword = process.env.ADMIN_PASSWORD || '';
@@ -57,9 +58,84 @@ const diffContentChanges = (prev, next) => {
   }
  };
  checkList('posts', 'новина', [['title', 'заголовок'], ['date', 'дата'], ['image', 'фото'], ['excerpt', 'опис'], ['content', 'текст']]);
- checkList('pages', 'сторінка', [['title', 'заголовок'], ['content', 'текст'], ['department', 'структура відділення']]);
+ checkList('pages', 'сторінка', [['title', 'заголовок'], ['slug', 'адреса'], ['image', 'головне фото'], ['status', 'статус'], ['content', 'текст'], ['department', 'структура відділення']]);
+ if (JSON.stringify(prev.menu ?? null) !== JSON.stringify(next.menu ?? null)) changes.push({ action: 'update_menu', details: 'Змінено меню сайту' });
  checkList('services', 'послуга', [['department', 'підрозділ'], ['category', 'розділ'], ['group', 'група'], ['name', 'назва'], ['price', 'ціна']]);
  return changes;
+};
+// ------------------------------------------------------------------ нові сторінки й меню
+const decodeSlug = normSlug;
+const safeImage = src => typeof src === 'string' && src.length < 500 && (/^\/(?!\/)[^\s<>"]+$/.test(src) || /^https:\/\/[^\s<>"]+$/i.test(src));
+const isDraft = p => p.status === 'draft';
+// Відвідувачам не віддаються чернетки сторінок і пункти меню, що на них ведуть.
+const publicContent = data => {
+ if (!(data.pages || []).some(isDraft)) return data;
+ const drafts = new Set(data.pages.filter(isDraft).map(p => decodeSlug(p.slug)));
+ const visible = x => !drafts.has(pageSlugFromHref(x.href));
+ const menu = Array.isArray(data.menu)
+  ? data.menu.filter(visible).map(x => (x.children ? { ...x, children: x.children.filter(visible) } : x)) : data.menu;
+ return { ...data, pages: data.pages.filter(p => !isDraft(p)), ...(menu ? { menu } : {}) };
+};
+// Захист від шкідливого коду в текстах (додатково до очищення в адмінці): скрипти, обробники подій, javascript:-посилання.
+const sanitizeHtml = html => String(html || '')
+ .replace(/<(script|style|object|embed|base|meta|link|form)\b[\s\S]*?(<\/\1\s*>|$)/gi, '')
+ .replace(/<(script|style|object|embed|base|meta|link|form)\b[^>]*>/gi, '')
+ .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+ .replace(/\b(href|src|action|formaction)\s*=\s*(["']?)\s*(javascript|vbscript|data:text\/html)[^"'\s>]*\2/gi, '$1="#"')
+ .replace(/<iframe\b(?![^>]*\ssrc=["']https:\/\/)[^>]*>[\s\S]*?<\/iframe>/gi, '');
+/** Перевіряє зміни сторінок і меню перед збереженням. Повертає { error } або { data } з очищеними даними. */
+const checkContentUpdate = (prev, data, user) => {
+ const prevPages = new Map((prev.pages || []).map(p => [p.id, p]));
+ const slugs = new Set();
+ const pages = [];
+ for (const page of data.pages) {
+  if (!page || typeof page !== 'object') return { error: 'Некоректні дані сторінки.' };
+  const old = prevPages.get(page.id);
+  const title = String(page.title || '').trim();
+  if (!title || title.length > 200) return { error: 'Назва сторінки обов’язкова (до 200 символів).' };
+  const slug = decodeSlug(page.slug);
+  if (slugs.has(slug)) return { error: `Адреса /page/${slug} уже зайнята іншою сторінкою.` };
+  slugs.add(slug);
+  if (!old) {
+   // Нова сторінка з адмінки: проста адреса латиницею, лише текстовий вміст.
+   if (!SLUG_RE.test(slug) || slug.length > 80) return { error: `Адреса «${slug}» некоректна: лише малі латинські літери, цифри й дефіси.` };
+   pages.push({ id: String(page.id), slug, title, content: sanitizeHtml(page.content), status: isDraft(page) ? 'draft' : 'published', ...(safeImage(page.image) ? { image: page.image } : {}),
+    custom: true, createdAt: new Date().toISOString(), createdBy: user.login });
+   continue;
+  }
+  if (decodeSlug(old.slug) !== slug) {
+   if (!old.custom) return { error: `Адресу імпортованої сторінки «${old.title}» змінювати не можна.` };
+   if (!SLUG_RE.test(slug) || slug.length > 80) return { error: `Адреса «${slug}» некоректна.` };
+  }
+  if (!old.custom && isDraft(page) && !isDraft(old)) return { error: `Сторінку «${old.title}» зі старого сайту не можна перевести в чернетку.` };
+  const next = { ...page, title, slug: old.custom ? slug : old.slug };
+  delete next.custom; delete next.status;
+  if (old.custom) Object.assign(next, { status: isDraft(page) ? 'draft' : 'published', custom: true, createdAt: old.createdAt, createdBy: old.createdBy });
+  if (next.content !== old.content) next.content = sanitizeHtml(next.content);
+  if (next.image !== old.image && next.image && !safeImage(next.image)) return { error: `Головне фото сторінки «${title}»: дозволені лише завантажені фото або адреси https://.` };
+  pages.push(next);
+ }
+ const kept = new Set(data.pages.map(p => p.id));
+ const removed = (prev.pages || []).filter(p => !kept.has(p.id));
+ const locked = removed.find(p => !p.custom);
+ if (locked) return { error: `Сторінку «${locked.title}» зі старого сайту видаляти не можна.` };
+ const prevPosts = new Map((prev.posts || []).map(p => [p.id, p]));
+ const posts = data.posts.map(p => (prevPosts.get(p.id)?.content === p.content ? p : { ...p, content: sanitizeHtml(p.content) }));
+
+ // Меню: без поля menu у запиті лишається попереднє. Пункти, що вели на видалені сторінки, прибираються.
+ let menu = prev.menu;
+ if (Array.isArray(data.menu)) {
+  const err = validateMenu(data.menu);
+  if (err) return { error: err };
+  menu = cleanMenu(data.menu);
+  if (user.role !== 'superadmin' && !onlyAdditions(getMenu(prev), menu)) return { error: 'Змінювати чи видаляти наявні пункти меню може лише суперадмін. Редактор може тільки додавати нові.', status: 403 };
+ }
+ if (removed.length && menu) {
+  const gone = new Set(removed.map(p => decodeSlug(p.slug)));
+  const keep = x => !gone.has(pageSlugFromHref(x.href));
+  menu = menu.filter(x => keep(x) || x.children?.length).map(x => (x.children ? { ...x, children: x.children.filter(keep) } : x));
+ }
+ return { data: { ...data, pages, posts, ...(menu ? { menu } : {}) } };
 };
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.ico':'image/x-icon','.pdf':'application/pdf','.doc':'application/msword','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.xls':'application/vnd.ms-excel','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','.zip':'application/zip','.mp4':'video/mp4'};
 const mediaRoot = resolve(process.env.MEDIA_ROOT || 'media');
@@ -177,7 +253,7 @@ http.createServer(async (req,res)=>{
   if(url.pathname==='/healthz')return json(res,200,{ok:true});
   if(url.pathname.startsWith('/api/')){
    if(req.method !== 'GET' && !sameOrigin(req)) return json(res,403,{error:'Недозволений запит'});
-   if(url.pathname==='/api/content' && req.method==='GET') return json(res,200,await getContent());
+   if(url.pathname==='/api/content' && req.method==='GET'){const all=await getContent();return json(res,200,getSession(req)?all:publicContent(all));}
    if(url.pathname==='/api/login' && req.method==='POST'){
     const ip=clientIp(req);const entry=attempts.get(ip)||{count:0,until:0};
     if(entry.until>Date.now()){await auditLog(req,'login_locked','Перевищено кількість спроб входу');return json(res,429,{error:'Забагато спроб. Спробуйте через 15 хвилин.'});}
@@ -290,12 +366,24 @@ http.createServer(async (req,res)=>{
     const auth=await requireAuth(req,res);if(!auth)return;
     const data=await readBody(req);if(!Array.isArray(data.pages)||!Array.isArray(data.posts))return json(res,400,{error:'Некоректні дані'});
     const prev=await getContent();
-    const changes=diffContentChanges(prev,data);
-    try{store.saveContent(db,data);}catch(e){return json(res,400,{error:'Не вдалося зберегти: '+e.message});}
+    const checked=checkContentUpdate(prev,data,auth.user);
+    if(checked.error)return json(res,checked.status||400,{error:checked.error});
+    const changes=diffContentChanges(prev,checked.data);
+    try{store.saveContent(db,checked.data);}catch(e){return json(res,400,{error:'Не вдалося зберегти: '+e.message});}
     cachedContent=null;
     for(const c of changes) await auditLog(req,c.action,c.details,auth.user.login);
     if(!changes.length) await auditLog(req,'save_content','Збереження без змін вмісту',auth.user.login);
     return json(res,200,{ok:true});
+   }
+   if(url.pathname==='/api/media' && req.method==='GET'){
+    // Бібліотека фото, завантажених через адмінпанель (найновіші першими).
+    const auth=await requireAuth(req,res);if(!auth)return;
+    const dir=resolve(mediaRoot,'wp-content/uploads/admin');
+    let names=[];try{names=await readdir(dir);}catch{}
+    const files=[];
+    for(const name of names){if(!/\.(jpe?g|png|webp)$/i.test(name))continue;try{const st=await stat(resolve(dir,name));files.push({url:`/wp-content/uploads/admin/${name}`,size:st.size,time:st.mtimeMs});}catch{}}
+    files.sort((a,b)=>b.time-a.time);
+    return json(res,200,{files:files.slice(0,500)});
    }
    if(url.pathname==='/api/upload' && req.method==='POST'){
     const auth=await requireAuth(req,res);if(!auth)return;
@@ -335,7 +423,7 @@ http.createServer(async (req,res)=>{
   let file=requested;let contents;try{contents=await readFile(file);}catch{file=resolve(dist,'index.html');contents=await readFile(file);}
   if(extname(file)==='.html'){
    const origin=`${req.headers['x-forwarded-proto']||'http'}://${req.headers.host||`localhost:${port}`}`;
-   const meta=resolveMeta(url.pathname,await getContent(),origin);
+   const meta=resolveMeta(url.pathname,publicContent(await getContent()),origin);
    contents=Buffer.from(injectMeta(contents.toString('utf8'),meta),'utf8');
   }
   res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff'});res.end(contents);
